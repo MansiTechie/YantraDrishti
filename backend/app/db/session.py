@@ -90,6 +90,7 @@ def init_db(target_engine=None):
     """
     from app.db.base import Base
     import app.models.machine  # noqa: F401 - ensures MachineModel is registered
+    import app.models.prediction_history  # noqa: F401 - ensures PredictionHistoryModel is registered
 
     target = target_engine or get_engine()
     Base.metadata.create_all(bind=target)

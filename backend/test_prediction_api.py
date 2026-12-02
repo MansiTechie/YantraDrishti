@@ -117,8 +117,9 @@ def test_real_trained_model_returns_200():
     app.dependency_overrides.clear()
 
     client = TestClient(app)
-    response = client.post("/api/v1/predictions/rul", json=sample_prediction_payload)
-    assert response.status_code == status.HTTP_200_OK
+    with client:
+        response = client.post("/api/v1/predictions/rul", json=sample_prediction_payload)
+        assert response.status_code == status.HTTP_200_OK
     data = response.json()
 
     validated_resp = RULPredictionResponse.model_validate(data)
@@ -142,10 +143,10 @@ def test_valid_request_with_mock_returns_200():
 
     app.dependency_overrides[get_inference_service] = lambda: mock_service
 
-    client = TestClient(app)
-    response = client.post("/api/v1/predictions/rul", json=sample_prediction_payload)
+    with TestClient(app) as client:
+        response = client.post("/api/v1/predictions/rul", json=sample_prediction_payload)
 
-    assert response.status_code == status.HTTP_200_OK
+        assert response.status_code == status.HTTP_200_OK
     data = response.json()
 
     # Validate against response schema

@@ -1,12 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.repositories.machine_repository import (
     DatabaseUnavailableError,
     DuplicateMachineError,
+    MachineNotFoundError,
     MachineRepository,
     get_machine_repository,
 )
 from app.schemas.machine import MachineState
+from app.schemas.prediction_history import PredictionHistoryListResponse
+from app.services.prediction_history_service import (
+    PredictionHistoryService,
+    get_prediction_history_service,
+)
 
 router = APIRouter(
     prefix="/api/v1/machines",
@@ -82,6 +88,40 @@ def get_machine(
                 detail=f"Machine '{machine_id}' not found",
             )
         return model.to_schema()
+    except DatabaseUnavailableError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e),
+        )
+
+
+@router.get(
+    "/{machine_id}/predictions",
+    response_model=PredictionHistoryListResponse,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "Machine not found"},
+        503: {"description": "Database service unavailable"},
+    },
+)
+def get_machine_predictions(
+    machine_id: str,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+    history_service: PredictionHistoryService = Depends(
+        get_prediction_history_service
+    ),
+) -> PredictionHistoryListResponse:
+    """Retrieve paginated prediction history for a specific registered machine."""
+    try:
+        return history_service.get_machine_history(
+            machine_id=machine_id, skip=skip, limit=limit
+        )
+    except MachineNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        )
     except DatabaseUnavailableError as e:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

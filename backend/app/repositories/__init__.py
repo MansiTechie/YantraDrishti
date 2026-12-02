@@ -6,6 +6,11 @@ from app.repositories.machine_repository import (
     MachineRepositoryError,
     get_machine_repository,
 )
+from app.repositories.prediction_history_repository import (
+    PredictionHistoryRepository,
+    PredictionHistoryRepositoryError,
+    get_prediction_history_repository,
+)
 
 __all__ = [
     "DatabaseUnavailableError",
@@ -13,5 +18,8 @@ __all__ = [
     "MachineNotFoundError",
     "MachineRepository",
     "MachineRepositoryError",
+    "PredictionHistoryRepository",
+    "PredictionHistoryRepositoryError",
     "get_machine_repository",
+    "get_prediction_history_repository",
 ]
