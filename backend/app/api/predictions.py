@@ -3,13 +3,22 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.repositories.machine_repository import DatabaseUnavailableError
 from app.repositories.prediction_history_repository import (
+    PredictionHistoryRepository,
     PredictionHistoryRepositoryError,
+    get_prediction_history_repository,
 )
+from app.schemas.explanation import PredictionExplanationResponse
 from app.schemas.prediction import (
     RULPredictionRequest,
     RULPredictionResponse,
 )
 from app.schemas.prediction_history import PredictionHistoryListResponse
+from app.services.explanation_service import (
+    ExplanationComputationError,
+    ExplanationUnavailableError,
+    InvalidFeatureSnapshotError,
+    SHAPExplanationService,
+)
 from app.services.inference_service import (
     InvalidPredictionError,
     ModelUnavailableError,
@@ -33,10 +42,20 @@ _default_inference_service = RULInferenceService(
     model_artifact_path=get_default_model_path()
 )
 
+# Shared default explanation service instance (lazy TreeExplainer caching)
+_default_explanation_service = SHAPExplanationService(
+    inference_service=_default_inference_service
+)
+
 
 def get_inference_service() -> RULInferenceService:
     """Dependency provider returning the active RULInferenceService instance."""
     return _default_inference_service
+
+
+def get_explanation_service() -> SHAPExplanationService:
+    """Dependency provider returning the active SHAPExplanationService instance."""
+    return _default_explanation_service
 
 
 @router.post(
@@ -123,4 +142,68 @@ def get_prediction_history(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(e),
+        )
+
+
+@router.get(
+    "/{prediction_id}/explanation",
+    response_model=PredictionExplanationResponse,
+    status_code=status.HTTP_200_OK,
+    responses={
+        200: {"description": "Local SHAP explanation computed and verified."},
+        404: {"description": "Prediction record not found."},
+        422: {"description": "Saved feature snapshot is missing or violates the 46-feature contract."},
+        500: {"description": "SHAP computation or additivity check failed."},
+        503: {"description": "Model, SHAP explainer, or database is unavailable."},
+    },
+)
+def explain_prediction(
+    prediction_id: int,
+    history_repo: PredictionHistoryRepository = Depends(
+        get_prediction_history_repository
+    ),
+    explanation_service: SHAPExplanationService = Depends(get_explanation_service),
+) -> PredictionExplanationResponse:
+    """
+    Compute a local SHAP explanation for an existing persisted RUL prediction.
+    """
+    try:
+        prediction = history_repo.get_by_id(prediction_id)
+    except DatabaseUnavailableError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e),
+        )
+
+    if prediction is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Prediction '{prediction_id}' not found.",
+        )
+
+    try:
+        return explanation_service.explain_prediction(prediction)
+    except InvalidFeatureSnapshotError as e:
+        logger.warning(
+            "Invalid feature_snapshot for prediction %s: %s", prediction_id, e
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(e),
+        )
+    except ExplanationUnavailableError as e:
+        logger.warning(
+            "SHAP explanation unavailable for prediction %s: %s", prediction_id, e
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="SHAP explanation service is currently unavailable for this prediction.",
+        )
+    except ExplanationComputationError as e:
+        logger.error(
+            "SHAP explanation computation error for prediction %s: %s", prediction_id, e
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to compute verified SHAP explanation for this prediction.",
         )
