@@ -10,8 +10,9 @@ FastAPI backend and machine learning inference engine for the YantraDrishti pred
 backend/
 ├── app/
 │   ├── api/
-│   │   ├── machines.py              # Machine registration and query routes
-│   │   └── predictions.py           # RUL inference API endpoint (/api/v1/predictions/rul)
+│   │   ├── explanations.py          # Global SHAP feature importance API (/api/v1/explanations/feature-importance)
+│   │   ├── machines.py              # Machine registration, query, and machine prediction history routes
+│   │   └── predictions.py           # RUL inference, history, and local SHAP explanation routes
 │   ├── core/
 │   │   └── config.py                # Environment configuration (DATABASE_URL, MODEL_ARTIFACT_PATH)
 │   ├── db/
@@ -25,6 +26,7 @@ backend/
 │   │   ├── machine.py               # Strict Pydantic v2 schemas for asset telemetry and state
 │   │   └── prediction.py            # Strict Pydantic v2 schemas for RUL prediction requests/responses
 │   ├── services/
+│   │   ├── explanation_service.py   # Lazy SHAP TreeExplainer service & global importance loader
 │   │   ├── feature_service.py       # Canonical 46-feature extraction service
 │   │   └── inference_service.py     # RUL model loading, verification, and prediction service
 │   └── main.py                      # FastAPI application entrypoint with lifespan DB initialization
@@ -148,11 +150,25 @@ Interactive documentation is available at:
 | `GET` | `/api/v1/machines` | List all registered machines | 200, 503 |
 | `GET` | `/api/v1/machines/{machine_id}` | Retrieve specific machine by ID | 200, 404, 503 |
 
-### Machine Learning Inference
+### Machine Learning Inference & Explainability
 
 | Method | Endpoint | Description | Status Codes |
 |---|---|---|---|
-| `POST` | `/api/v1/predictions/rul` | Predict Remaining Useful Life (RUL) | 200, 422, 503, 500 |
+| `POST` | `/api/v1/predictions/rul` | Predict Remaining Useful Life (RUL) and persist history | 200, 422, 503, 500 |
+| `GET` | `/api/v1/predictions/history` | Retrieve paginated prediction history (`skip`, `limit`) | 200, 503 |
+| `GET` | `/api/v1/machines/{machine_id}/predictions` | Retrieve prediction history for a registered machine | 200, 404, 503 |
+| `GET` | `/api/v1/predictions/{prediction_id}/explanation` | Compute local SHAP explanation for a persisted prediction | 200, 404, 422, 503, 500 |
+| `GET` | `/api/v1/explanations/feature-importance` | Return verified global SHAP feature importance (46 features) | 200, 503 |
+
+### SHAP Explainability Notes (Day 6)
+
+- **Local Explanations (`GET /api/v1/predictions/{prediction_id}/explanation`):**
+  - Uses `shap.TreeExplainer` lazily initialized against the production Random Forest RUL model (`ml/models/rul_baseline.joblib`) and validates exact 46-feature `feature_snapshot` order and additivity (`expected_value + sum(shap_values) == model_prediction` within `1e-4` tolerance).
+  - Response fields include `prediction_id`, `predicted_rul`, `model_name`, `model_version`, `expected_value`, `base_value`, `feature_contributions` (all 46 features), `top_positive_contributors`, `top_negative_contributors`, `reconstruction_check`, and `explanation_method`.
+  - **Interpretation:** SHAP values quantify how each feature shifts the model's predicted RUL relative to `expected_value` (`increases_predicted_rul`, `decreases_predicted_rul`, or `neutral`). They explain model behavior and **do not establish physical causality**.
+- **Global Importance (`GET /api/v1/explanations/feature-importance`):**
+  - Reads the verified Day 6 ML global SHAP importance JSON artifact (configurable via `GLOBAL_SHAP_IMPORTANCE_PATH` or `ml/metrics/day6_shap_importance.json`).
+  - Returns HTTP `503 Service Unavailable` if the verified artifact is not yet present rather than fabricating values.
 
 ### System Health
 

@@ -71,6 +71,22 @@ class PredictionHistoryRepository:
             self.db.rollback()
             raise
 
+    def get_by_id(self, prediction_id: int) -> Optional[PredictionHistoryModel]:
+        """Retrieves a single prediction history record by primary key ID."""
+        try:
+            stmt = select(PredictionHistoryModel).where(
+                PredictionHistoryModel.id == prediction_id
+            )
+            return self.db.scalars(stmt).first()
+        except OperationalError as exc:
+            logger.error(
+                "Database connection failure in prediction history get_by_id: %s",
+                exc,
+            )
+            raise DatabaseUnavailableError(
+                "Database connection failed while retrieving prediction record."
+            ) from exc
+
     def get_all(
         self, skip: int = 0, limit: int = 50
     ) -> tuple[list[PredictionHistoryModel], int]:

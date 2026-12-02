@@ -3,6 +3,7 @@ import logging
 from fastapi import FastAPI
 from sqlalchemy.exc import DBAPIError, OperationalError
 
+from app.api.explanations import router as explanations_router
 from app.api.machines import router as machines_router
 from app.api.predictions import router as predictions_router
 from app.core.config import settings
@@ -53,3 +54,4 @@ def health_check():
 
 app.include_router(machines_router)
 app.include_router(predictions_router)
+app.include_router(explanations_router)
