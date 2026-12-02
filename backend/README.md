@@ -10,6 +10,7 @@ FastAPI backend and machine learning inference engine for the YantraDrishti pred
 backend/
 ├── app/
 │   ├── api/
+│   │   ├── anomalies.py             # Isolation Forest anomaly detection API (/api/v1/anomalies/detect)
 │   │   ├── explanations.py          # Global SHAP feature importance API (/api/v1/explanations/feature-importance)
 │   │   ├── machines.py              # Machine registration, query, and machine prediction history routes
 │   │   └── predictions.py           # RUL inference, history, and local SHAP explanation routes
@@ -26,6 +27,7 @@ backend/
 │   │   ├── machine.py               # Strict Pydantic v2 schemas for asset telemetry and state
 │   │   └── prediction.py            # Strict Pydantic v2 schemas for RUL prediction requests/responses
 │   ├── services/
+│   │   ├── anomaly_service.py       # Stateless Isolation Forest anomaly detection service
 │   │   ├── explanation_service.py   # Lazy SHAP TreeExplainer service & global importance loader
 │   │   ├── feature_service.py       # Canonical 46-feature extraction service
 │   │   └── inference_service.py     # RUL model loading, verification, and prediction service
@@ -159,6 +161,18 @@ Interactive documentation is available at:
 | `GET` | `/api/v1/machines/{machine_id}/predictions` | Retrieve prediction history for a registered machine | 200, 404, 503 |
 | `GET` | `/api/v1/predictions/{prediction_id}/explanation` | Compute local SHAP explanation for a persisted prediction | 200, 404, 422, 503, 500 |
 | `GET` | `/api/v1/explanations/feature-importance` | Return verified global SHAP feature importance (46 features) | 200, 503 |
+| `POST` | `/api/v1/anomalies/detect` | Detect anomalous telemetry using Day 5 Isolation Forest | 200, 422, 503, 500 |
+
+### Anomaly Detection Notes (Day 7)
+
+- **Endpoint:** `POST /api/v1/anomalies/detect` (stateless; accepts the same canonical 46-feature `RULPredictionRequest` JSON payload as `POST /api/v1/predictions/rul`).
+- **Response (`AnomalyDetectionResponse`):**
+  - `machine_id`, `anomaly_score`, `is_anomaly`, `threshold`, `score_direction`, `model_name`, `model_version`, `detection_status`, `interpretation_note`.
+- **Score & Threshold Semantics:**
+  - `anomaly_score = -model.decision_function(frame)` where **higher score means more anomalous** (negative values are normal inliers; values strictly `> threshold` (`0.0`) set `is_anomaly = true`).
+  - `anomaly_score` is **not** a calibrated probability and **does not confirm an actual machine failure**.
+- **Environment Override:** Set `ANOMALY_MODEL_ARTIFACT_PATH` to override the default `ml/models/anomaly_isolation_forest.joblib` artifact path.
+- **Compatibility Note:** `ml/models/anomaly_isolation_forest.joblib` was serialized with `scikit-learn==1.6.1` and loads in the `1.7.1` runtime with `InconsistentVersionWarning`s; inference matches Day 5 validation outputs.
 
 ### SHAP Explainability Notes (Day 6)
 
